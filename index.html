@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101827">
+<title>Remote GPS ESP32</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#121d2e;--panel2:#18263a;--line:#26364d;--muted:#9aabc1;--text:#edf4ff;--blue:#4da3ff;--green:#24c58a;--red:#ff667a;--amber:#ffc46b}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at top right,#172d49 0,#0b1220 48%);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.wrap{max-width:1100px;margin:auto;padding:22px 16px 40px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:20px}
+.brand{display:flex;gap:12px;align-items:center}.logo{width:44px;height:44px;border-radius:14px;background:linear-gradient(135deg,#267ee8,#34c6aa);display:grid;place-items:center;font-size:22px}
+h1{font-size:21px;margin:0}.sub{color:var(--muted);font-size:13px}.pill{border:1px solid var(--line);border-radius:999px;padding:6px 11px;font-size:12px;color:var(--muted);white-space:nowrap}
+.grid{display:grid;grid-template-columns:1.15fr .85fr;gap:16px}.card{background:rgba(18,29,46,.94);border:1px solid var(--line);border-radius:18px;padding:17px;box-shadow:0 12px 35px #0002}
+.card h2{font-size:16px;margin:0 0 14px}.mapcard{grid-column:1/-1}#map{height:360px;border-radius:13px;background:#17263a;z-index:1}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.stat{background:var(--panel2);padding:12px;border-radius:12px;min-width:0}.stat small{color:var(--muted);display:block}.stat strong{font-size:18px;overflow-wrap:anywhere}
+.status{display:inline-flex;align-items:center;gap:7px;font-weight:650}.dot{width:9px;height:9px;border-radius:50%;background:#718096}.dot.ok{background:var(--green);box-shadow:0 0 10px #24c58a88}.dot.bad{background:var(--red)}
+label{display:block;font-size:12px;color:var(--muted);margin:10px 0 5px}input,select{width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:#0c1727;color:var(--text);outline:none}input:focus{border-color:var(--blue)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.btns{display:flex;gap:9px;flex-wrap:wrap;margin-top:14px}button{border:0;border-radius:10px;padding:11px 15px;font-weight:700;cursor:pointer;background:var(--blue);color:#071426}button.secondary{background:#263951;color:var(--text)}button.green{background:var(--green);color:#06251b}button.red{background:#71303c;color:#fff}button:disabled{opacity:.45;cursor:not-allowed}
+.note{font-size:12px;color:var(--muted);margin-top:10px}.warning{border-left:3px solid var(--amber);padding:9px 12px;background:#302719;border-radius:7px;color:#f6d8a5;font-size:12px;margin-top:12px}
+.log{height:115px;overflow:auto;background:#08111e;border:1px solid var(--line);padding:10px;border-radius:10px;font:12px/1.5 ui-monospace,monospace;color:#b8d5f5;white-space:pre-wrap}
+footer{color:var(--muted);font-size:12px;text-align:center;margin-top:18px}
+@media(max-width:760px){.grid{grid-template-columns:1fr}.mapcard{grid-column:auto}#map{height:300px}.top{align-items:flex-start}.pill{font-size:11px}.wrap{padding:16px 12px 30px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><div class="logo">⌖</div><div><h1>REMOTE GPS ESP32</h1><div class="sub">Dashboard lokasi GPS jarak jauh</div></div></div>
+    <div class="pill">Web App • tahap awal</div>
+  </header>
+
+  <main class="grid">
+    <section class="card">
+      <h2><span class="status"><i id="deviceDot" class="dot"></i><span id="deviceStatus">Perangkat belum terhubung</span></span></h2>
+      <div class="stats">
+        <div class="stat"><small>Latitude</small><strong id="lat">—</strong></div>
+        <div class="stat"><small>Longitude</small><strong id="lon">—</strong></div>
+        <div class="stat"><small>Jumlah satelit</small><strong id="sats">—</strong></div>
+        <div class="stat"><small>Kecepatan</small><strong id="speed">—</strong></div>
+        <div class="stat"><small>Status GPS</small><strong id="fix">Menunggu</strong></div>
+        <div class="stat"><small>Pembaruan terakhir</small><strong id="updated" style="font-size:14px">—</strong></div>
+      </div>
+      <div class="btns">
+        <button class="green" id="startBtn">START GPS</button>
+        <button class="red" id="stopBtn">STOP GPS</button>
+        <button class="secondary" id="demoBtn">Coba mode demo</button>
+      </div>
+      <p class="note">START/STOP mengirim perintah ke ESP32 jika MQTT sudah terhubung. Tampilan peta selalu menunjukkan koordinat perangkat yang diterima.</p>
+    </section>
+
+    <section class="card">
+      <h2>Koneksi MQTT melalui WebSocket</h2>
+      <label for="broker">Alamat broker (hostname, tanpa https://)</label>
+      <input id="broker" placeholder="contoh: broker.domain-anda.com" autocomplete="url">
+      <div class="row">
+        <div><label for="port">Port WebSocket TLS</label><input id="port" type="number" value="8884"></div>
+        <div><label for="path">Path</label><input id="path" value="/mqtt"></div>
+      </div>
+      <div class="row">
+        <div><label for="username">Username</label><input id="username" autocomplete="username" placeholder="Opsional"></div>
+        <div><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" placeholder="Opsional"></div>
+      </div>
+      <label for="locationTopic">Topik data lokasi</label><input id="locationTopic" value="gps/device01/location">
+      <label for="controlTopic">Topik perintah</label><input id="controlTopic" value="gps/device01/control">
+      <div class="btns"><button id="connectBtn">Hubungkan MQTT</button><button class="secondary" id="disconnectBtn" disabled>Putuskan</button></div>
+      <div class="warning">Gunakan broker MQTT milik Anda dengan WSS/TLS dan akun pribadi. Jangan masukkan kredensial broker ke perangkat atau jaringan publik yang tidak dipercaya. Kredensial yang dimasukkan di halaman ini tersimpan hanya selama halaman terbuka.</div>
+    </section>
+
+    <section class="card mapcard">
+      <h2>Lokasi ESP32</h2>
+      <div id="map"></div>
+      <div class="note">Peta memerlukan koneksi internet. Marker hanya berpindah setelah data koordinat valid diterima.</div>
+    </section>
+
+    <section class="card">
+      <h2>Riwayat aktivitas</h2>
+      <div id="log" class="log">Dashboard siap. Hubungkan ke broker MQTT atau aktifkan mode demo.</div>
+    </section>
+    <section class="card">
+      <h2>Format pesan yang diharapkan</h2>
+      <div class="log">{
+  "latitude": -8.123456,
+  "longitude": 113.123456,
+  "speed": 0,
+  "satellites": 9,
+  "gps_fix": true
+}</div>
+      <p class="note">ESP32 perlu mem-publish JSON dengan field latitude dan longitude. Field lainnya opsional.</p>
+    </section>
+  </main>
+  <footer>Remote GPS ESP32 • Koordinat berasal dari GPS ESP32, bukan GPS internal iPhone.</footer>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let client=null, marker=null, map=null, demoTimer=null, lastPoint=null, receiving=true;
+function log(msg){const el=$('log');el.textContent=new Date().toLocaleTimeString()+'  '+msg+'\n'+el.textContent;}
+function setStatus(text,ok){$('deviceStatus').textContent=text;$('deviceDot').className='dot '+(ok?'ok':'bad');}
+function initMap(){
+  if(!window.L){$('map').innerHTML='Peta tidak dapat dimuat. Periksa koneksi internet.';return;}
+  map=L.map('map').setView([-8.1,113.2],8);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
+}
+function showPoint(d){
+  const lat=Number(d.latitude ?? d.lat), lon=Number(d.longitude ?? d.lon ?? d.lng);
+  if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180){log('Data koordinat tidak valid.');return;}
+  lastPoint={lat,lon};
+  $('lat').textContent=lat.toFixed(6);$('lon').textContent=lon.toFixed(6);
+  $('sats').textContent=d.satellites ?? d.sats ?? '—';
+  const speed=Number(d.speed);$('speed').textContent=Number.isFinite(speed)?speed.toFixed(1)+' km/jam':'—';
+  const fix=(d.gps_fix===true||d.fix===true||d.gps_fix===1||d.fix===1);
+  $('fix').textContent=fix?'FIX':'Koordinat diterima';
+  $('updated').textContent=new Date().toLocaleTimeString();
+  setStatus('Data GPS diterima',true);
+  if(map){if(!marker)marker=L.marker([lat,lon]).addTo(map).bindPopup('Posisi GPS ESP32');else marker.setLatLng([lat,lon]);map.panTo([lat,lon]);}
+}
+function stopDemo(){if(demoTimer){clearInterval(demoTimer);demoTimer=null;}}
+function publishControl(command){
+  if(client&&client.connected){client.publish($('controlTopic').value,JSON.stringify({command,source:'iphone-web',timestamp:new Date().toISOString()}),{qos:1});log('Perintah '+command+' dikirim.');}
+  else log('Belum terhubung MQTT; perintah '+command+' tidak dikirim.');
+}
+$('startBtn').onclick=()=>{receiving=true;publishControl('START');log('Permintaan START GPS.');};
+$('stopBtn').onclick=()=>{receiving=false;publishControl('STOP');log('Permintaan STOP GPS.');};
+$('demoBtn').onclick=()=>{
+  stopDemo();let i=0;const demo=[-8.133,-8.1327,-8.1323,-8.1319];
+  showPoint({latitude:demo[0],longitude:113.22,gps_fix:true,satellites:8,speed:0});
+  setStatus('MODE DEMO (simulasi)',true);log('Mode demo aktif: koordinat contoh, bukan GPS sungguhan.');
+  demoTimer=setInterval(()=>{i++;showPoint({latitude:demo[i%demo.length],longitude:113.22+i*.00015,gps_fix:true,satellites:8,speed:0});setStatus('MODE DEMO (simulasi)',true);},2500);
+};
+$('connectBtn').onclick=()=>{
+  if(!window.mqtt){log('Library MQTT gagal dimuat. Periksa internet.');return;}
+  const host=$('broker').value.trim(),port=$('port').value.trim(),path=$('path').value.trim()||'/mqtt';
+  if(!host){alert('Masukkan hostname broker MQTT Anda.');return;}
+  const url=`wss://${host}:${port}${path.startsWith('/')?path:'/'+path}`;
+  log('Menghubungkan ke '+url);
+  client=mqtt.connect(url,{username:$('username').value||undefined,password:$('password').value||undefined,clientId:'gps_web_'+Math.random().toString(16).slice(2),clean:true,connectTimeout:10000,reconnectPeriod:3000});
+  client.on('connect',()=>{log('MQTT terhubung.');setStatus('MQTT terhubung; menunggu GPS',true);$('connectBtn').disabled=true;$('disconnectBtn').disabled=false;client.subscribe($('locationTopic').value,{qos:0},err=>{if(err)log('Gagal subscribe: '+err.message);else log('Berlangganan topik lokasi.');});});
+  client.on('message',(topic,payload)=>{if(!receiving)return;try{showPoint(JSON.parse(payload.toString()));}catch(e){log('Pesan bukan JSON valid: '+payload.toString().slice(0,100));}});
+  client.on('reconnect',()=>log('Mencoba menghubungkan ulang...'));
+  client.on('error',e=>log('MQTT error: '+e.message));
+  client.on('close',()=>{log('Koneksi MQTT terputus.');setStatus('MQTT terputus',false);$('connectBtn').disabled=false;$('disconnectBtn').disabled=true;});
+};
+$('disconnectBtn').onclick=()=>{if(client){client.end(true);client=null;}$('connectBtn').disabled=false;$('disconnectBtn').disabled=true;setStatus('Perangkat belum terhubung',false);};
+initMap();
+</script>
+</body>
+</html>
